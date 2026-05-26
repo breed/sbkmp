@@ -3,7 +3,6 @@ package com.sbkmp
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
 import java.io.File
-import java.nio.file.Paths
 
 @RestController
 @RequestMapping("/api")
@@ -26,9 +25,9 @@ class FileController {
 
     private fun resolveAndValidate(path: String): File? {
         if (path.isBlank()) return null
-        val normalized = Paths.get(path).normalize().toString()
-        if (normalized.contains("..")) return null
-        return File(normalized)
+        if (path.contains('/') || path.contains('\\')) return null
+        if (!path.endsWith(".txt")) return null
+        return File(path)
     }
 
     data class FileContent(val path: String, val content: String)

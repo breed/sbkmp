@@ -1,14 +1,16 @@
 import kotlinx.browser.document
-import kotlinx.browser.window
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLStyleElement
 import org.w3c.dom.HTMLTextAreaElement
+import org.w3c.xhr.XMLHttpRequest
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Serializable
 data class FileContent(val path: String, val content: String)
@@ -26,7 +28,7 @@ private fun buildUI() {
     injectStyles()
 
     val pathInput = (document.createElement("input") as HTMLInputElement).apply {
-        id = "path-input"; type = "text"; placeholder = "/absolute/path/to/file.txt"
+        id = "path-input"; type = "text"; placeholder = "filename.txt"
     }
     val loadBtn = document.createElement("button").also { it.textContent = "Load" } as HTMLElement
     val saveBtn = document.createElement("button").also { it.textContent = "Save" } as HTMLElement
@@ -52,10 +54,14 @@ private fun buildUI() {
     loadBtn.onclick = {
         val path = pathInput.value.trim()
         if (path.isNotEmpty()) scope.launch {
-            status.textContent = "Loading…"
+            setStatus(status, "Loading…", "#888")
             runCatching { fetchFile(path) }
-                .onSuccess { textarea.value = it; syncLineNumbers(textarea, lineNumbers); status.textContent = "Loaded ✓" }
-                .onFailure { status.textContent = "Error: ${it.message}" }
+                .onSuccess {
+                    textarea.value = it
+                    syncLineNumbers(textarea, lineNumbers)
+                    setStatus(status, "Loaded ✓", "#4ec94e")
+                }
+                .onFailure { setStatus(status, "Error: ${it.message}", "#f44747") }
         }
         null
     }
@@ -63,13 +69,18 @@ private fun buildUI() {
     saveBtn.onclick = {
         val path = pathInput.value.trim()
         if (path.isNotEmpty()) scope.launch {
-            status.textContent = "Saving…"
+            setStatus(status, "Saving…", "#888")
             runCatching { postFile(path, textarea.value) }
-                .onSuccess { status.textContent = "Saved ✓" }
-                .onFailure { status.textContent = "Error: ${it.message}" }
+                .onSuccess { setStatus(status, "Saved ✓", "#4ec94e") }
+                .onFailure { setStatus(status, "Error: ${it.message}", "#f44747") }
         }
         null
     }
+}
+
+private fun setStatus(el: HTMLElement, text: String, color: String) {
+    el.textContent = text
+    el.asDynamic().style.color = color
 }
 
 private fun syncLineNumbers(textarea: HTMLTextAreaElement, lineNumbers: HTMLElement) {
@@ -77,23 +88,46 @@ private fun syncLineNumbers(textarea: HTMLTextAreaElement, lineNumbers: HTMLElem
     lineNumbers.innerHTML = (1..count).joinToString("") { "<div>$it</div>" }
 }
 
-private suspend fun fetchFile(path: String): String {
-    val resp = window.fetch("/api/file?path=${encodeURIComponent(path)}").await()
-    check(resp.ok) { "Server returned ${resp.status}: ${resp.statusText}" }
-    val text = resp.text().await()
-    return json.decodeFromString<FileContent>(text).content
+private suspend fun fetchFile(path: String): String = suspendCancellableCoroutine { cont ->
+    val xhr = XMLHttpRequest()
+    xhr.open("GET", "/api/file?path=${encodeURIComponent(path)}")
+    xhr.onload = {
+        if (xhr.status.toInt() in 200..299) {
+            try {
+                cont.resume(json.decodeFromString<FileContent>(xhr.responseText).content)
+            } catch (e: Exception) {
+                cont.resumeWithException(e)
+            }
+        } else {
+            cont.resumeWithException(Exception("Server returned ${xhr.status}: ${xhr.statusText}"))
+        }
+        Unit
+    }
+    xhr.onerror = {
+        cont.resumeWithException(Exception("Network error"))
+        Unit
+    }
+    xhr.send()
 }
 
-private suspend fun postFile(path: String, content: String) {
+private suspend fun postFile(path: String, content: String): Unit = suspendCancellableCoroutine { cont ->
     val body = json.encodeToString(FileContent.serializer(), FileContent(path, content))
-    val headers: dynamic = js("{}")
-    headers["Content-Type"] = "application/json"
-    val init: dynamic = js("{}")
-    init["method"] = "POST"
-    init["headers"] = headers
-    init["body"] = body
-    val resp = window.fetch("/api/file", init).await()
-    check(resp.ok) { "Server returned ${resp.status}: ${resp.statusText}" }
+    val xhr = XMLHttpRequest()
+    xhr.open("POST", "/api/file")
+    xhr.setRequestHeader("Content-Type", "application/json")
+    xhr.onload = {
+        if (xhr.status.toInt() in 200..299) {
+            cont.resume(Unit)
+        } else {
+            cont.resumeWithException(Exception("Server returned ${xhr.status}: ${xhr.statusText}"))
+        }
+        Unit
+    }
+    xhr.onerror = {
+        cont.resumeWithException(Exception("Network error"))
+        Unit
+    }
+    xhr.send(body)
 }
 
 private fun injectStyles() {
