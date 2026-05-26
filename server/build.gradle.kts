@@ -15,8 +15,8 @@ dependencies {
 }
 
 tasks.processResources {
-    dependsOn(":composeApp:wasmJsBrowserDistribution")
-    from(project(":composeApp").layout.buildDirectory.dir("dist/wasmJs/productionExecutable")) {
+    dependsOn(":web:jsBrowserDistribution")
+    from(project(":web").layout.buildDirectory.dir("dist/js/productionExecutable")) {
         into("static")
     }
 }
