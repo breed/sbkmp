@@ -1,6 +1,6 @@
 # sbkmp — Lined Text Editor
 
-This is a simple example app to test developing a ktor server with a builtin javascript frontend.
+This is a simple example app to test developing a Spring Boot server with a built-in JavaScript frontend.
 
 A Kotlin Multiplatform project with three targets:
 
