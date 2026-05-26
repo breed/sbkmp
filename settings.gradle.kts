@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "sbkmp"
-include(":composeApp", ":server", ":web")
+include(":composeApp", ":server")
